@@ -1,0 +1,5 @@
+# build outputs — never committed
+bin/
+
+# macOS
+.DS_Store

@@ -1,0 +1,39 @@
+services:
+  build:
+    build: .
+    # Built as arm64 so qemu handles every cross-target uniformly.
+    platform: linux/arm64
+    environment:
+      ARCHES_TARGET: ${ARCHES:-all}
+    volumes:
+      - ./src:/src/src:ro
+      - ./Makefile:/src/Makefile:ro
+      - ./build.sh:/src/build.sh:ro
+      - ./bin:/src/bin
+
+  # Smoke-test the linux-arm64 binary against the test-suite mock GPU API.
+  # Run:  podman-compose run --rm smoke-linux-arm64
+  smoke-linux-arm64:
+    image: debian:trixie
+    platform: linux/arm64
+    entrypoint: [""]
+    working_dir: /work
+    volumes:
+      - ./bin:/work/bin:ro
+      - ../test:/work/test:ro
+    command:
+      - /bin/sh
+      - -c
+      - apt-get update -qq && apt-get install -y -qq python3 openssh-client >/dev/null &&
+        python3 /work/test/relay_smoke_test.py --make-ssh-shim /tmp/shim &&
+        PATH=/tmp/shim:$PATH /work/bin/linux-arm64/gpu_pc_relay_server
+        --host 127.0.0.1 --port 18090 --gpu-host 127.0.0.1 --gpu-port 18080
+        --ssh-port 18080 --ssh-user tester --ssh-key /dev/null
+        --gpu-mac 00:11:22:33:44:55 --api-key smokegpukey
+        --relay-api-key smokeRelayKey --request-timeout 3 --min-awake 0
+        --boot-timeout 60 --log-level info &
+        sleep 1 &&
+        python3 /work/test/relay_smoke_test.py
+        --url http://127.0.0.1:18090 --key smokeRelayKey --mock-port 18080
+        --idle-timeout 3 --expect-upstream-auth "Bearer smokegpukey"
+        --timeout 120 --wake-timeout 120 --sleep-timeout 180
