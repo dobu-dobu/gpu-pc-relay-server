@@ -20,7 +20,7 @@ services:
     working_dir: /work
     volumes:
       - ./bin:/work/bin:ro
-      - ../test:/work/test:ro
+      - ./test:/work/test:ro
     command:
       - /bin/sh
       - -c
