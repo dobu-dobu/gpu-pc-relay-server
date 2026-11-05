@@ -143,9 +143,15 @@ int main(int argc, char** argv) {
       env_double("RELAY_MAX_KEEPALIVE", cfg.max_keepalive_seconds);
   cfg.verbose = env_str("RELAY_VERBOSE", "") == "true" ? true : cfg.verbose;
 
+  // Values given wrapped in double quotes ("...") are used unquoted.
+  auto unquote = [](std::string v) {
+    if (v.size() >= 2 && v.front() == '"' && v.back() == '"')
+      v = v.substr(1, v.size() - 2);
+    return v;
+  };
   auto flag = [&](const std::string& name, std::string* out) {
     auto it = flags.find(name);
-    if (it != flags.end()) *out = it->second;
+    if (it != flags.end()) *out = unquote(it->second);
   };
   auto flag_d = [&](const std::string& name, double* out) {
     auto it = flags.find(name);
