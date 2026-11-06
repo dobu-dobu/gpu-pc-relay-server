@@ -3,12 +3,14 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cerrno>
+#include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <fstream>
 #include <sstream>
 
 #ifndef _WIN32
-#include <cstdlib>
 #include <unistd.h>
 #endif
 
@@ -42,22 +44,25 @@ static std::string parse_scalar(const std::string& raw) {
 }
 
 static double parse_double(const std::string& v, double def) {
-  try {
-    size_t used = 0;
-    double d = std::stod(v, &used);
-    if (used == 0) return def;
-    return d;
-  } catch (...) {
-    return def;
-  }
+  // strtod-based (not std::stod): exception-free so the OpenWrt build's
+  // -fno-exceptions is behavior-identical. Same contract as the old
+  // try/catch: fully-valid number -> value, anything else -> default.
+  const char* s = v.c_str();
+  char* end = nullptr;
+  errno = 0;
+  double d = std::strtod(s, &end);
+  if (errno != 0 || end == s || *end != '\0') return def;
+  return d;
 }
 
 static int parse_int(const std::string& v, int def) {
-  try {
-    return std::stoi(v);
-  } catch (...) {
+  const char* s = v.c_str();
+  char* end = nullptr;
+  errno = 0;
+  long l = std::strtol(s, &end, 10);
+  if (errno != 0 || end == s || *end != '\0' || l < INT32_MIN || l > INT32_MAX)
     return def;
-  }
+  return static_cast<int>(l);
 }
 
 static bool parse_bool(const std::string& v, bool def) {
@@ -123,7 +128,7 @@ bool load_config_yaml(const std::string& path, Config& cfg, std::string* err) {
       else if (key == "ssh_key") cfg.gpu_ssh_key = val;
       else if (key == "api_port") cfg.gpu_api_port = parse_int(val, cfg.gpu_api_port);
       else if (key == "mac_address") cfg.gpu_mac = val;
-      else if (key == "api_key") cfg.gpu_api_key = val;
+      else if (key == "api_key") cfg.api_key = val;
       else if (key == "sleep_method") {
         if (val == "hibernate") cfg.sleep_method = SleepMethod::Hibernate;
         else cfg.sleep_method = SleepMethod::Suspend;
@@ -137,7 +142,7 @@ bool load_config_yaml(const std::string& path, Config& cfg, std::string* err) {
     } else if (section == "relay") {
       if (key == "port") cfg.port = parse_int(val, cfg.port);
       else if (key == "host") cfg.host = val;
-      else if (key == "api_key") cfg.api_key = val;
+      else if (key == "api_key") cfg.relay_api_key = val;
       else if (key == "relay_api_key" || key == "key") cfg.relay_api_key = val;
       else if (key == "max_keepalive_seconds")
         cfg.max_keepalive_seconds = parse_double(val, cfg.max_keepalive_seconds);

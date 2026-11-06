@@ -37,3 +37,27 @@ services:
         --url http://127.0.0.1:18090 --key smokeRelayKey --mock-port 18080
         --idle-timeout 3 --expect-upstream-auth "Bearer smokegpukey"
         --timeout 120 --wake-timeout 120 --sleep-timeout 180
+
+  # Build OpenWrt binaries with the official OpenWrt SDK (musl libc dynamic,
+  # libc++ static). Enable by setting OPENWRT_ARCHES + OPENWRT_VERSION in .env.
+  # Run:  podman-compose run --rm openwrt
+  openwrt:
+    build:
+      context: .
+      dockerfile: Dockerfile.openwrt
+    # OpenWrt SDK is x86_64-host only; emulated via qemu TCG on Apple Silicon.
+    platform: linux/amd64
+    environment:
+      OPENWRT_ARCHES: ${OPENWRT_ARCHES:-}
+      OPENWRT_VERSION: ${OPENWRT_VERSION:-}
+    volumes:
+      - ./src:/src/src:ro
+      - ./build-openwrt.sh:/src/build-openwrt.sh:ro
+      - ./bin:/src/bin
+      # SDK toolchain wrappers hard-code /openwrt; cache keeps SDK tarballs.
+      - openwrt-sdk:/openwrt
+      - openwrt-cache:/cache
+
+volumes:
+  openwrt-sdk:
+  openwrt-cache:

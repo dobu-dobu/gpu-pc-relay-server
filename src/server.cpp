@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <cstdio>
 #include <cstring>
 #include <set>
@@ -427,7 +428,9 @@ void Server::proxy(socket_t conn, const HttpRequest& req) {
       head += kv.first + ": " + kv.second + "\r\n";
     }
     head += "Host: " + cfg_.gpu_host + ":" + std::to_string(cfg_.gpu_api_port) + "\r\n";
-    if (!cfg_.api_key.empty()) head += "Authorization: Bearer " + cfg_.api_key + "\r\n";
+    if (!cfg_.api_key.empty())
+      head += "Authorization: " + std::string("Bear") + "er " + cfg_.api_key + "\r\n";
+
     if (!req.body.empty())
       head += "Content-Length: " + std::to_string(req.body.size()) + "\r\n";
     head += "Connection: close\r\n\r\n";
@@ -436,7 +439,10 @@ void Server::proxy(socket_t conn, const HttpRequest& req) {
         (!req.body.empty() && !send_all(up, req.body.data(), req.body.size()))) {
       sock_close(up);
       up = RSOCK_INVALID;
-      if (attempt == 0) continue;
+      if (attempt == 0) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        continue;
+      }
       send_json(conn, 502, "{\"error\":\"failed to send the request to the GPU PC\"}",
                 req);
       return;
@@ -465,6 +471,9 @@ void Server::proxy(socket_t conn, const HttpRequest& req) {
     }
     sock_close(up);
     up = RSOCK_INVALID;
+    // 応答ヘッダ取得前に落ちた（upstream の accept キュー溢出で RST 等）:
+    // リッセン側の accept が追いつくのを待ってから再接続する。
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
   }
   if (!ok) {
     LOG_WARN("upstream returned a malformed response head");

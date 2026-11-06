@@ -1,0 +1,14 @@
+# OpenWrt SDK build image. The OpenWrt SDK ships x86_64-host binaries that are
+# musl-linked, so this image must be Alpine (musl) on linux/amd64. On Apple
+# Silicon it runs under qemu TCG — the SDK's gcc runs fine emulated (only zig
+# crashes under TCG). The SDK tarball itself is downloaded at run time
+# (OPENWRT_VERSION), cached in the openwrt-cache volume, and extracted to the
+# /openwrt volume because the toolchain wrappers hard-code that path.
+FROM alpine:3.21
+
+RUN apk add --no-cache \
+      bash curl xz zstd tar coreutils findutils grep gawk sed diffutils patch \
+      file make git perl python3
+
+WORKDIR /src
+ENTRYPOINT ["/src/build-openwrt.sh"]

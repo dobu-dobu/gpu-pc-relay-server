@@ -17,7 +17,6 @@ struct Config {
   std::string gpu_ssh_key = "~/.ssh/publickey";
   int gpu_api_port = 8080;
   std::string gpu_mac = "11:22:33:44:55:66";
-  std::string gpu_api_key;
   SleepMethod sleep_method = SleepMethod::Suspend;
   std::string sleep_command;  // custom command (from gpu_pc.sleep_command)
   double boot_timeout_seconds = 180.0;
