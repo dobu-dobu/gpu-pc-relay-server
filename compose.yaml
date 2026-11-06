@@ -1,8 +1,7 @@
 services:
   build:
     build: .
-    # Native arch: zig crashes under qemu TCG on foreign hosts, and the
-    # x86_64 musl.cc toolchains run fine through qemu binfmt here.
+    # Native arch: zig aborts under qemu TCG on foreign-arch hosts.
     platform: linux/arm64
     environment:
       ARCHES_TARGET: ${ARCHES:-all}

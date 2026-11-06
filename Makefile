@@ -29,18 +29,8 @@ ZIG_LD := -static -s -Wl,--gc-sections
 WIN_LD := -static -s -Wl,--gc-sections
 MAC_LD := -Wl,-dead_strip
 
-# Dynamic musl variants (OpenWrt etc.): shared musl libc, static C++ runtime.
-# zig cc cannot produce dynamically-linked musl binaries (it forces static-pie),
-# so these use the musl.cc cross toolchains (GCC 11; host: x86_64, run via
-# qemu binfmt) installed in the build image at /opt/muslcc. Resulting binaries
-# need /lib/ld-musl-<arch>.so.1
-# on the target — standard on all musl systems (OpenWrt, Alpine).
-MUSLCC := /opt/muslcc
-
 TARGETS := macos-arm64 linux-arm64 linux-amd64 linux-armv7 linux-mips \
-            linux-mipsle windows-arm64 windows-amd64 \
-            linux-arm64-musldyn linux-amd64-musldyn linux-armv7-musldyn \
-            linux-mips-musldyn linux-mipsle-musldyn
+            linux-mipsle windows-arm64 windows-amd64
 
 .PHONY: all clean $(TARGETS)
 all: $(TARGETS)
@@ -77,34 +67,6 @@ linux-mipsle: COMP := zig c++
 linux-mipsle: TGT_FLAGS := -target mipsel-linux-musl -mcpu=mips32r2 -msoft-float
 linux-mipsle: LD_FLAGS := $(ZIG_LD)
 linux-mipsle: $(BIN)/linux-mipsle/$(NAME)
-
-# ---- Linux dynamic musl (OpenWrt: shared libc, minimal size) -------------
-# Built with the musl.cc cross toolchains (GCC 11, x86_64 host, installed in
-# the build image at /opt/muslcc): shared musl libc + static libstdc++.
-# Needs /lib/ld-musl-<abi>.so.1 on the target (standard on all musl systems).
-# The mips (r1) builds also run on r2/r6 OpenWrt devices.
-linux-arm64-musldyn:  DYN_TGT := aarch64-linux-musl
-linux-amd64-musldyn:  DYN_TGT := x86_64-linux-musl
-linux-armv7-musldyn:  DYN_TGT := arm-linux-musleabihf
-linux-mips-musldyn:   DYN_TGT := mips-linux-musl
-linux-mipsle-musldyn: DYN_TGT := mipsel-linux-musl
-# 32-bit targets need libatomic for 8-byte atomics; link the static .a so the
-# binary keeps only libc.so as a runtime dependency (OpenWrt has no libatomic).
-linux-armv7-musldyn:  DYN_ATOMIC := -l:libatomic.a
-linux-mips-musldyn:   DYN_ATOMIC := -l:libatomic.a
-linux-mipsle-musldyn: DYN_ATOMIC := -l:libatomic.a
-
-$(BIN)/%-musldyn/$(NAME): $(SRCS) Makefile
-	@mkdir -p $(dir $@)
-	$(MUSLCC)/$(DYN_TGT)-cross/bin/$(DYN_TGT)-g++ $(CXXFLAGS_BASE) \
-	    -static-libstdc++ -static-libgcc -Wl,--gc-sections -s \
-	    -o $@ $(SRCS) -lpthread -lm $(DYN_ATOMIC)
-
-linux-arm64-musldyn:  $(BIN)/linux-arm64-musldyn/$(NAME)
-linux-amd64-musldyn:  $(BIN)/linux-amd64-musldyn/$(NAME)
-linux-armv7-musldyn:  $(BIN)/linux-armv7-musldyn/$(NAME)
-linux-mips-musldyn:   $(BIN)/linux-mips-musldyn/$(NAME)
-linux-mipsle-musldyn: $(BIN)/linux-mipsle-musldyn/$(NAME)
 
 # ---- Windows (zig mingw-w64) ---------------------------------------------
 windows-amd64: COMP := zig c++

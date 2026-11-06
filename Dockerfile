@@ -26,17 +26,5 @@ RUN case "${TARGETARCH:-amd64}" in \
     && ln -s /opt/zig/zig /usr/local/bin/zig \
     && zig version
 
-# musl.cc cross toolchains: dynamic musl targets (-musldyn) link shared musl
-# libc with a static C++ runtime (zig cc only produces static-pie for musl).
-# x86_64-host only; they run via qemu binfmt inside the arm64 container.
-RUN mkdir -p /opt/muslcc && cd /opt/muslcc && \
-    for TC in aarch64-linux-musl-cross x86_64-linux-musl-cross \
-              arm-linux-musleabihf-cross mips-linux-musl-cross \
-              mipsel-linux-musl-cross; do \
-      curl -fsSLo "$TC.tgz" \
-        "https://more.musl.cc/11.2.1/x86_64-linux-musl/$TC.tgz" && \
-      tar -xzf "$TC.tgz" && rm -f "$TC.tgz"; \
-    done
-
 WORKDIR /src
 ENTRYPOINT ["/src/build.sh"]
