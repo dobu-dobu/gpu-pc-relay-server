@@ -1,7 +1,8 @@
 services:
   build:
     build: .
-    # Built as arm64 so qemu handles every cross-target uniformly.
+    # Native arch: zig crashes under qemu TCG on foreign hosts, and the
+    # x86_64 musl.cc toolchains run fine through qemu binfmt here.
     platform: linux/arm64
     environment:
       ARCHES_TARGET: ${ARCHES:-all}
