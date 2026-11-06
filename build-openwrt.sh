@@ -1,11 +1,18 @@
 #!/bin/sh
 # Build OpenWrt-targeted binaries with the official OpenWrt SDK.
 #
-# Enable by setting OPENWRT_ARCHES (comma/space separated: arm64, amd64,
-# armv7, mips, mipsle) and OPENWRT_VERSION (e.g. 24.10.0) in .env, then:
+# Enable by setting OPENWRT_ARCHES and OPENWRT_VERSION (e.g. 24.10.0,
+# 25.12.0) in .env, then:
 #   podman-compose run --rm openwrt
 #
-# Output: bin/openwrt-<arch>/gpu_pc_relay_server — dynamically linked
+# OPENWRT_ARCHES entries are either short aliases — arm64, amd64, armv7,
+# mips, mipsle — or an explicit OpenWrt "target/subtarget" (slash form),
+# e.g. ramips/mt7621, ramips/mt7620, mediatek/filogic, ath79/generic.
+# The list of valid pairs per release:
+#   https://downloads.openwrt.org/releases/<version>/targets/
+#
+# Output: bin/openwrt-<arch>/gpu_pc_relay_server (slashes become dashes,
+# e.g. bin/openwrt-ramips-mt7621/) — dynamically linked
 # against the target's musl libc with a static libc++ (the standard OpenWrt
 # linking model; only libc is a runtime dependency).
 set -eu
@@ -38,10 +45,13 @@ for ARCH in $(printf '%s' "$OPENWRT_ARCHES" | tr ',' ' '); do
     armv7)  CANDIDATES="armsr/armv7 arm/cortex-a7_neon-vfpv4" ;;
     amd64)  CANDIDATES="x86/64" ;;
     # OpenWrt has no generic mips target; use the flagship router SDKs
-    # (both 24kc ABI). Only available up to 23.05.x (dropped in 24.10).
+    # (both 24kc ABI). SDK availability per release varies — check the
+    # release's targets/ index; the script probes each version at build time.
     mips)   CANDIDATES="ath79/generic" ;;
     mipsle) CANDIDATES="ramips/mt7621" ;;
-    *) echo "openwrt: unknown arch '$ARCH' (arm64|amd64|armv7|mips|mipsle)" >&2; exit 1 ;;
+    # Explicit OpenWrt target/subtarget, e.g. ramips/mt7621, mediatek/filogic.
+    */*)    CANDIDATES="$ARCH" ;;
+    *) echo "openwrt: unknown arch '$ARCH' (arm64|amd64|armv7|mips|mipsle, or target/subtarget like ramips/mt7621)" >&2; exit 1 ;;
   esac
 
   # Discover the SDK tarball via the target's sha256sums index (directory
@@ -62,6 +72,9 @@ for ARCH in $(printf '%s' "$OPENWRT_ARCHES" | tr ',' ' '); do
     mv "/cache/$NAME.part" "/cache/$NAME"
   fi
 
+  # Output dir: slashes in target/subtarget names become dashes.
+  SLUG=$(printf '%s' "$ARCH" | tr '/' '-')
+
   # Toolchain wrappers hard-code /openwrt, so the SDK is extracted there.
   find /openwrt -mindepth 1 -maxdepth 1 -exec rm -rf {} +
   echo "extracting SDK ($ARCH) ..."
@@ -80,12 +93,14 @@ for ARCH in $(printf '%s' "$OPENWRT_ARCHES" | tr ',' ' '); do
     break
   done
   [ -n "$CXX" ] || { echo "openwrt: no g++ in SDK toolchain" >&2; exit 1; }
-  # 32-bit targets need libatomic for 8-byte atomics.
+  # 32-bit targets need libatomic for 8-byte atomics. Detect from the
+  # toolchain triple so explicit target/subtarget entries are covered too.
   ATOMIC=""
-  case "$ARCH" in armv7|mips|mipsle) ATOMIC=-latomic ;; esac
+  TB=$(basename "$(dirname "$(dirname "$CXX")")")
+  case "$TB" in toolchain-arm_*|toolchain-mips*) ATOMIC=-latomic ;; esac
 
   echo "building openwrt-$ARCH with $CXX"
-  mkdir -p "bin/openwrt-$ARCH"
+  mkdir -p "bin/openwrt-$SLUG"
   # 共有リンク（OpenWrt 公式の C++ パッケージと同じ）。OpenWrt の
   # ツールチェーンは C++ の unwind support を共有 libgcc_s にしか含まず
   # （libgcc_eh.a を同梱しない）-static では __cxa_*/_Unwind_* が解決できない。
@@ -94,6 +109,6 @@ for ARCH in $(printf '%s' "$OPENWRT_ARCHES" | tr ',' ' '); do
   # shellcheck disable=SC2086
   "$CXX" $CXXFLAGS \
       -Wl,--gc-sections -s \
-      -o "bin/openwrt-$ARCH/gpu_pc_relay_server" $SRCS -pthread $ATOMIC
-  ls -l "bin/openwrt-$ARCH/"
+      -o "bin/openwrt-$SLUG/gpu_pc_relay_server" $SRCS -pthread $ATOMIC
+  ls -l "bin/openwrt-$SLUG/"
 done

@@ -34,8 +34,14 @@ Zig ビルドに加えて、公式 OpenWrt SDK を使った OpenWrt 用バイナ
 podman-compose run --rm openwrt   # bin/openwrt-<arch>/ に出力
 ```
 
-- 対応アーキテクチャ: `arm64`, `amd64`, `armv7`, `mips`, `mipsle`
-  （`OPENWRT_ARCHES` にカンマ区切りで列挙）
+- 対応アーキテクチャ: 略称 `arm64`, `amd64`, `armv7`, `mips`, `mipsle` か、
+  OpenWrt の `target/subtarget` を直接指定（カンマ区切り）。
+  例: `OPENWRT_ARCHES=ramips/mt7621,ramips/mt7620,mediatek/filogic`
+  出力ディレクトリは `/` が `-` になる（`bin/openwrt-ramips-mt7621/`）。
+  各バージョンで使えるターゲット一覧:
+  `https://downloads.openwrt.org/releases/<version>/targets/`
+  （例: mt7621 SoC は MIPS なので `ramips/mt7621`。`mediatek` ターゲットは
+  `filogic`（mt798x・arm64）, `mt7622`（arm64）, `mt7623`（armv7）のみ）
 - リンクは全ターゲット共有リンク（OpenWrt 公式の C++ パッケージと同じ）。
   OpenWrt のツールチェーンは C++ の unwind support を共有 libgcc_s にしか
   含まず（libgcc_eh.a を同梱しない）静的リンクは構造的に不可能なため。
@@ -45,8 +51,8 @@ podman-compose run --rm openwrt   # bin/openwrt-<arch>/ に出力
   （Alpine + `linux/amd64`、Apple Silicon では qemu TCG でエミュレーション）で
   ビルドする。ビルドに数分かかる
 - SDK ターゲットはバージョンで名前が変わる: 24.10 以降は arm64 が `armsr/armv8`、
-  armv7 が `armsr/armv7`。mips/mipsle は 24.10 で対象外になったため
-  `OPENWRT_VERSION=23.05.x` を使う
+  armv7 が `armsr/armv7`。略称ではなく `target/subtarget` を直接書けば
+  各バージョンの実際のターゲットをそのまま指定できる
 - SDK ターゲット名・ファイル名の検出は sha256sums インデックスから行う
   （gcc バージョンがファイル名に埋め込まれているため）。ダウンロードした SDK は
   `openwrt-cache` ボリュームにキャッシュされる
