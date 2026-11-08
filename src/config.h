@@ -26,8 +26,8 @@ struct Config {
   // Relay
   int port = 8080;
   std::string host = "0.0.0.0";
-  std::string api_key;         // GPU PC API key: sent upstream as Bearer
-  std::string relay_api_key;   // relay auth key; empty = auth disabled
+  std::string api_key;         // gpu_pc.api_key: GPU PC API key, sent upstream as Bearer
+  std::string relay_api_key;   // relay.api_key: key required from relay clients; empty = auth disabled
   double max_keepalive_seconds = 300.0;
   SleepMode sleep_mode = SleepMode::Relay;
   double min_awake_seconds = 0.0;

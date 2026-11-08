@@ -432,6 +432,14 @@ std::string Controller::request_sleep(bool force) {
   if (!awake_.load()) return "already_sleeping";
   if (in_flight_.load() > 0 && !force) return "in_flight";
 
+  // 猶予の待機中も、実行中も、「保留中」として /status に出す。
+  // 複数の /sleep が重なっても数えられるよう、フラグではなくカウンタにする。
+  sleep_pending_.fetch_add(1);
+  struct PendingGuard {
+    std::atomic<int>& n;
+    ~PendingGuard() { n.fetch_sub(1); }
+  } pending_guard{sleep_pending_};
+
   if (cfg_.min_awake_seconds > 0) {
     double a = awake_seconds();
     if (a >= 0 && a < cfg_.min_awake_seconds) {
@@ -449,9 +457,7 @@ std::string Controller::request_sleep(bool force) {
   }
   if (in_flight_.load() > 0 && !force) return "canceled";
 
-  sleep_pending_.store(true);
   bool done = sleep_gpu_pc(force);
-  sleep_pending_.store(false);
   return done ? "done" : "failed";
 }
 

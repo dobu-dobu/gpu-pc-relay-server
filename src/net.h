@@ -42,6 +42,9 @@ bool sock_is_timeout(int err);
 // Listening socket on host:port (SO_REUSEADDR). RSOCK_INVALID on failure (err set).
 socket_t sock_listen(const std::string& host, int port, std::string* err);
 socket_t sock_accept(socket_t listener);  // RSOCK_INVALID on error/shutdown
+// Wait until a connection is pending on the listener (true) or timeout_ms elapses (false).
+// accept() blocked in another thread is NOT woken by close(), so serve loops poll with a timeout.
+bool sock_wait_readable(socket_t s, int timeout_ms);
 
 // Wake-on-LAN magic packet: 0xFFFFFFFFFFFF + MAC*16, UDP to host:port.
 bool wol_send(const std::string& mac, const std::string& host, int port, std::string* err);

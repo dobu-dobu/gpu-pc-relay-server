@@ -28,7 +28,7 @@ class Controller {
   int in_flight() const { return in_flight_.load(); }
   double idle_seconds() const;
   double awake_seconds() const;  // -1 when not awake
-  bool sleep_pending() const { return sleep_pending_.load(); }
+  bool sleep_pending() const { return sleep_pending_.load() > 0; }
   bool is_ready() const {
     return awake_.load() && !sleeping_.load() && api_wait_done_.load();
   }
@@ -65,7 +65,7 @@ class Controller {
   std::atomic<bool> sleeping_{false};
   std::atomic<bool> waking_{false};
   std::atomic<bool> api_wait_done_{false};
-  std::atomic<bool> sleep_pending_{false};
+  std::atomic<int> sleep_pending_{0};  // 保留中（猶予の待機中・実行中）の /sleep 要求の数
   std::atomic<bool> sleep_cancel_{false};  // cancels a grace-sleep wait
   std::atomic<int> in_flight_{0};
 

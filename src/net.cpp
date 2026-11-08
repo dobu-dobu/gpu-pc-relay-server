@@ -224,6 +224,22 @@ socket_t sock_accept(socket_t listener) {
   return ::accept(listener, nullptr, nullptr);
 }
 
+bool sock_wait_readable(socket_t s, int timeout_ms) {
+#ifdef _WIN32
+  WSAPOLLFD p;
+  p.fd = s;
+  p.events = POLLRDNORM;
+  p.revents = 0;
+  return WSAPoll(&p, 1, timeout_ms) > 0;
+#else
+  struct pollfd p;
+  p.fd = s;
+  p.events = POLLIN;
+  p.revents = 0;
+  return ::poll(&p, 1, timeout_ms) > 0;
+#endif
+}
+
 static bool parse_mac(const std::string& mac, unsigned char out[6]) {
   auto hv = [](char c) -> int {
     if (c >= '0' && c <= '9') return c - '0';

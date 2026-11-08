@@ -4,7 +4,6 @@
 
 #include <algorithm>
 #include <cctype>
-#include <chrono>
 #include <cstdio>
 #include <cstring>
 #include <set>
@@ -151,22 +150,20 @@ bool Server::start(std::string* err) {
 }
 
 void Server::stop() {
+  // accept() で待っているスレッドは、別スレッドから close() しても起きない。
+  // serve() が一定間隔で stop_ を確認して抜け、自分でリスナーを閉じる。
   stop_.store(true);
-  if (listener_ != RSOCK_INVALID) {
-    sock_close(listener_);
-    listener_ = RSOCK_INVALID;
-  }
 }
 
 void Server::serve() {
   while (!stop_.load()) {
+    if (!sock_wait_readable(listener_, 200)) continue;  // 200ms ごとに停止要求を確認する
     socket_t conn = sock_accept(listener_);
-    if (conn == RSOCK_INVALID) {
-      if (stop_.load()) break;
-      continue;
-    }
+    if (conn == RSOCK_INVALID) continue;
     std::thread([this, conn] { handle_connection(conn); }).detach();
   }
+  sock_close(listener_);
+  listener_ = RSOCK_INVALID;
 }
 
 bool Server::read_request(socket_t conn, HttpRequest* req, std::string* err) {
@@ -345,9 +342,9 @@ void Server::dispatch(socket_t conn, const HttpRequest& req, bool* close_conn) {
       send_json(conn, 200, "{\"status\":\"asleep\",\"message\":\"GPU PC is asleep\"}",
                 req);
     } else if (outcome == "disabled") {
-      send_json(conn, 400,
-                "{\"error\":\"sleep mode is external; the relay does not manage "
-                "GPU PC sleep\"}",
+      // sleep_mode: external（PC 側に任せる）では、リレーはスリープさせない
+      send_json(conn, 501,
+                "{\"error\":\"Sleep control is disabled (relay.sleep_mode: external)\"}",
                 req);
     } else if (outcome == "in_flight") {
       char buf[192];
@@ -357,10 +354,10 @@ void Server::dispatch(socket_t conn, const HttpRequest& req, bool* close_conn) {
                     ctrl_.in_flight());
       send_json(conn, 409, buf, req);
     } else if (outcome == "canceled") {
-      send_json(conn, 409, "{\"error\":\"sleep canceled by a new request\"}", req);
+      // 保留中に GPU PC を使う新しいリクエストが来た。応答待ちの /sleep には 502 を返す
+      send_json(conn, 502, "{\"error\":\"Sleep canceled by a new request\"}", req);
     } else {
-      send_json(conn, 500, "{\"error\":\"failed to put the GPU PC to sleep\"}",
-                req);
+      send_json(conn, 502, "{\"error\":\"Sleep command failed\"}", req);
     }
     return;
   }
@@ -428,9 +425,7 @@ void Server::proxy(socket_t conn, const HttpRequest& req) {
       head += kv.first + ": " + kv.second + "\r\n";
     }
     head += "Host: " + cfg_.gpu_host + ":" + std::to_string(cfg_.gpu_api_port) + "\r\n";
-    if (!cfg_.api_key.empty())
-      head += "Authorization: " + std::string("Bear") + "er " + cfg_.api_key + "\r\n";
-
+    if (!cfg_.api_key.empty()) head += "Authorization: Bearer " + cfg_.api_key + "\r\n";
     if (!req.body.empty())
       head += "Content-Length: " + std::to_string(req.body.size()) + "\r\n";
     head += "Connection: close\r\n\r\n";
@@ -439,10 +434,7 @@ void Server::proxy(socket_t conn, const HttpRequest& req) {
         (!req.body.empty() && !send_all(up, req.body.data(), req.body.size()))) {
       sock_close(up);
       up = RSOCK_INVALID;
-      if (attempt == 0) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(100));
-        continue;
-      }
+      if (attempt == 0) continue;
       send_json(conn, 502, "{\"error\":\"failed to send the request to the GPU PC\"}",
                 req);
       return;
@@ -471,9 +463,6 @@ void Server::proxy(socket_t conn, const HttpRequest& req) {
     }
     sock_close(up);
     up = RSOCK_INVALID;
-    // 応答ヘッダ取得前に落ちた（upstream の accept キュー溢出で RST 等）:
-    // リッセン側の accept が追いつくのを待ってから再接続する。
-    std::this_thread::sleep_for(std::chrono::milliseconds(100));
   }
   if (!ok) {
     LOG_WARN("upstream returned a malformed response head");

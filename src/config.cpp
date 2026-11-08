@@ -6,11 +6,11 @@
 #include <cerrno>
 #include <cstdint>
 #include <cstdio>
-#include <cstdlib>
 #include <fstream>
 #include <sstream>
 
 #ifndef _WIN32
+#include <cstdlib>
 #include <unistd.h>
 #endif
 
@@ -27,42 +27,64 @@ static std::string trimmed(const std::string& s) {
 // whitespace and not inside quotes), then unquote.
 static std::string parse_scalar(const std::string& raw) {
   std::string s = trimmed(raw);
-  if (s.size() >= 2 && (s.front() == '"' || s.front() == '\'') && s.back() == s.front()) {
-    return s.substr(1, s.size() - 2);
+
+  // 引用符で始まる値: 閉じ引用符までが値。閉じ引用符のあとの "# コメント" は無視する。
+  //   "abc"            -> abc
+  //   "abc"   # memo   -> abc        （以前は引用符が値に残っていた）
+  //   "a#b"  # memo    -> a#b
+  //   'it''s'          -> it's
+  if (!s.empty() && (s[0] == '"' || s[0] == '\'')) {
+    const char q = s[0];
+    std::string out;
+    for (size_t i = 1; i < s.size(); i++) {
+      char c = s[i];
+      if (q == '"' && c == '\\' && i + 1 < s.size()) {  // ダブルクォート内のエスケープ: \" \\ \n \t
+        char n = s[++i];
+        out.push_back(n == 'n' ? '\n' : n == 't' ? '\t' : n == 'r' ? '\r' : n);
+        continue;
+      }
+      if (q == '\'' && c == '\'' && i + 1 < s.size() && s[i + 1] == '\'') {  // シングルクォート内の ''
+        out.push_back('\'');
+        i++;
+        continue;
+      }
+      if (c == q) return out;  // 閉じ引用符
+      out.push_back(c);
+    }
+    // 閉じ引用符がない: 引用符も含めてそのまま扱う（下の通常の処理へ）
   }
+
+  // 引用符なしの値: 空白の直後の "#" から後ろはコメント
   std::string out;
-  bool in_s = false, in_d = false;
   for (size_t i = 0; i < s.size(); i++) {
     char c = s[i];
-    if (c == '\'' && !in_d) in_s = !in_s;
-    else if (c == '"' && !in_s) in_d = !in_d;
-    else if (c == '#' && !in_s && !in_d && (i == 0 || std::isspace((unsigned char)s[i - 1])))
-      break;
+    if (c == '#' && (i == 0 || std::isspace((unsigned char)s[i - 1]))) break;
     out.push_back(c);
   }
   return trimmed(out);
 }
 
+// Exception-free numeric parsing: the OpenWrt SDK build compiles with
+// -fno-exceptions, so std::stod/stoi (which throw on bad input) cannot be
+// used here. strtod/strtol report the same outcomes via endptr/errno:
+// no conversion => default, leading-number prefix => that number,
+// out-of-range => default (matches the throwing behavior on int overflow).
 static double parse_double(const std::string& v, double def) {
-  // strtod-based (not std::stod): exception-free so the OpenWrt build's
-  // -fno-exceptions is behavior-identical. Same contract as the old
-  // try/catch: fully-valid number -> value, anything else -> default.
-  const char* s = v.c_str();
+  const char* p = v.c_str();
   char* end = nullptr;
-  errno = 0;
-  double d = std::strtod(s, &end);
-  if (errno != 0 || end == s || *end != '\0') return def;
+  double d = std::strtod(p, &end);
+  if (end == p) return def;
   return d;
 }
 
 static int parse_int(const std::string& v, int def) {
-  const char* s = v.c_str();
+  const char* p = v.c_str();
   char* end = nullptr;
   errno = 0;
-  long l = std::strtol(s, &end, 10);
-  if (errno != 0 || end == s || *end != '\0' || l < INT32_MIN || l > INT32_MAX)
+  long n = std::strtol(p, &end, 10);
+  if (end == p || errno == ERANGE || n < INT32_MIN || n > INT32_MAX)
     return def;
-  return static_cast<int>(l);
+  return static_cast<int>(n);
 }
 
 static bool parse_bool(const std::string& v, bool def) {
@@ -128,7 +150,7 @@ bool load_config_yaml(const std::string& path, Config& cfg, std::string* err) {
       else if (key == "ssh_key") cfg.gpu_ssh_key = val;
       else if (key == "api_port") cfg.gpu_api_port = parse_int(val, cfg.gpu_api_port);
       else if (key == "mac_address") cfg.gpu_mac = val;
-      else if (key == "api_key") cfg.api_key = val;
+      else if (key == "api_key") cfg.api_key = val;  // GPU PC 側 API に付与するキー（上流へ Bearer で送る）
       else if (key == "sleep_method") {
         if (val == "hibernate") cfg.sleep_method = SleepMethod::Hibernate;
         else cfg.sleep_method = SleepMethod::Suspend;
@@ -142,8 +164,7 @@ bool load_config_yaml(const std::string& path, Config& cfg, std::string* err) {
     } else if (section == "relay") {
       if (key == "port") cfg.port = parse_int(val, cfg.port);
       else if (key == "host") cfg.host = val;
-      else if (key == "api_key") cfg.relay_api_key = val;
-      else if (key == "relay_api_key" || key == "key") cfg.relay_api_key = val;
+      else if (key == "api_key" || key == "relay_api_key" || key == "key") cfg.relay_api_key = val;  // リレー利用者の認証キー
       else if (key == "max_keepalive_seconds")
         cfg.max_keepalive_seconds = parse_double(val, cfg.max_keepalive_seconds);
       else if (key == "sleep_mode")
