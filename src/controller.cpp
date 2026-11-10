@@ -279,7 +279,7 @@ int Controller::run_ssh(const std::string& command, std::string* output) {
     }
     DWORD res = WaitForSingleObject(pi.hProcess, 50);
     if (res == WAIT_OBJECT_0) break;
-    if ((LONG)(GetTickCount() - t0) > kTimeoutMs) {
+    if (shutdown_.load() || (LONG)(GetTickCount() - t0) > kTimeoutMs) {
       TerminateProcess(pi.hProcess, 1);
       WaitForSingleObject(pi.hProcess, 1000);
       CloseHandle(pi.hProcess);
@@ -349,7 +349,7 @@ int Controller::run_ssh(const std::string& command, std::string* output) {
       }
       break;
     }
-    if (std::chrono::steady_clock::now() > deadline) {
+    if (shutdown_.load() || std::chrono::steady_clock::now() > deadline) {  // 時間切れ、または終了要求
       timed_out = true;
       kill(pid, SIGKILL);
       waitpid(pid, &status, 0);
@@ -367,7 +367,7 @@ int Controller::run_ssh(const std::string& command, std::string* output) {
 
 bool Controller::wait_until_down(double timeout_seconds) {
   auto deadline = std::chrono::steady_clock::now() + std::chrono::duration<double>(timeout_seconds);
-  while (std::chrono::steady_clock::now() < deadline) {
+  while (!shutdown_.load() && std::chrono::steady_clock::now() < deadline) {
     socket_t s = sock_connect(cfg_.gpu_host, cfg_.gpu_ssh_port, 1.5);
     if (s == RSOCK_INVALID) return true;
     sock_close(s);
@@ -486,8 +486,11 @@ void Controller::wake_checker_loop() {
 
 void Controller::keepalive_loop() {
   while (!shutdown_.load()) {
-    std::unique_lock<std::mutex> lk(mu_);
-    cv_.wait_for(lk, std::chrono::seconds(60), [&] { return shutdown_.load(); });
+    {
+      std::unique_lock<std::mutex> lk(mu_);
+      cv_.wait_for(lk, std::chrono::seconds(60), [&] { return shutdown_.load(); });
+    }  // ここでロックを解放する。sleep_gpu_pc() → try_start_sleep() が同じ mu_ を取るので、
+       // 保持したまま呼ぶと自己デッドロックする（std::mutex は同じスレッドから再度ロックできない）。
     if (shutdown_.load()) break;
     if (!cfg_.manages_sleep()) continue;
     if (!awake_.load() || sleeping_.load() || waking_.load()) continue;
