@@ -53,6 +53,23 @@ std::set<std::string> connection_listed(const HeaderList& headers) {
   return out;
 }
 
+// リレーの認証用に、クエリへ付けられた api_key=<リレー用のキー> を取り除く。
+// （is_authorized() は ?api_key= でも認証を通すので、そのまま転送すると、リレー用のキーが上流へ漏れる）
+std::string strip_relay_key_param(const std::string& target, const std::string& relay_key) {
+  if (relay_key.empty()) return target;
+  size_t q = target.find('?');
+  if (q == std::string::npos) return target;
+  std::string out;
+  std::istringstream in(target.substr(q + 1));
+  std::string part;
+  while (std::getline(in, part, '&')) {
+    if (part == "api_key=" + relay_key) continue;
+    if (!out.empty()) out += '&';
+    out += part;
+  }
+  return out.empty() ? target.substr(0, q) : target.substr(0, q) + "?" + out;
+}
+
 bool send_response(socket_t conn, int status, const HeaderList& headers,
                    const std::string& body) {
   std::string out = build_response(status, headers, body);
@@ -414,7 +431,7 @@ void Server::proxy(socket_t conn, const HttpRequest& req) {
     // Build the upstream request.
     std::set<std::string> listed = connection_listed(req.headers);
     std::string head;
-    head += req.method + " " + req.target + " HTTP/1.1\r\n";
+    head += req.method + " " + strip_relay_key_param(req.target, cfg_.relay_api_key) + " HTTP/1.1\r\n";
     for (const auto& kv : req.headers) {
       if (is_hop_by_hop(kv.first)) continue;
       if (listed.count(kv.first)) continue;
@@ -422,6 +439,8 @@ void Server::proxy(socket_t conn, const HttpRequest& req) {
           kv.first == "authorization") {
         continue;
       }
+      // リレーの認証に使われた X-Api-Key（リレー用のキーと同じ値）は、上流へ漏らさない
+      if (kv.first == "x-api-key" && !cfg_.relay_api_key.empty() && kv.second == cfg_.relay_api_key) continue;
       head += kv.first + ": " + kv.second + "\r\n";
     }
     head += "Host: " + cfg_.gpu_host + ":" + std::to_string(cfg_.gpu_api_port) + "\r\n";
